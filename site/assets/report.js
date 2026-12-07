@@ -6,7 +6,8 @@
   var maxParts = 32;
   var aliases = {
     pako: ['pako.es5.min.js', '压缩组件'], qrcode: ['qrcode.js', '二维码编码器'],
-    jsQR: ['jsQR.js', '二维码识别组件'], html2canvas: ['html2canvas.min.js', '截图组件']
+    jsQR: ['jsQR.js', '二维码识别组件'], html2canvas: ['html2canvas.min.js', '截图组件'],
+    wordmark: ['../wordmark.svg', '页头标志']
   };
   var currentScript = document.currentScript;
   var vendorPath = currentScript && currentScript.src ? currentScript.src.replace(/[^/]*$/, 'vendor/') : './assets/vendor/';

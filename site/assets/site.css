@@ -110,6 +110,9 @@ button:focus:not(:focus-visible), a:focus:not(:focus-visible) { outline: none; }
 .report-option small, .arrow { color: #556273; }
 .privacy-note { display: flex; align-items: center; color: #556273; font-size: 12px; margin: 12px 0 0; }
 .privacy-note .icon { margin-right: 7px; font-size: 15px; }
+.copy-note { display: block; align-items: center; color: #556273; font-size: 13px; margin: 12px 0 0; }
+.copy-note .copy-link { color: #556273; text-decoration: none; }
+.copy-note .copy-link:hover { color: #7e8b9c;text-decoration: underline; }
 .capture-page .report-side { position: static; }
 .capture-page *, .capture-page *::before, .capture-page *::after { animation: none !important; transition: none !important; }
 .modal-backdrop { z-index: 5; position: fixed; overflow: auto; top: 0; right: 0; bottom: 0; left: 0; padding: 24px 4%; background: rgba(20, 28, 37, .48); }
