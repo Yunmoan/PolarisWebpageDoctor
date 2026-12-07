@@ -6,12 +6,40 @@
   var maxParts = 32;
   var aliases = {
     pako: ['pako.es5.min.js', '压缩组件'], qrcode: ['qrcode.js', '二维码编码器'],
-    jsQR: ['jsQR.js', '二维码识别组件'], html2canvas: ['html2canvas.min.js', '截图组件'],
-    wordmark: ['../wordmark.svg', '页头标志']
+    jsQR: ['jsQR.js', '二维码识别组件'], html2canvas: ['html2canvas.min.js', '截图组件']
   };
   var currentScript = document.currentScript;
   var vendorPath = currentScript && currentScript.src ? currentScript.src.replace(/[^/]*$/, 'vendor/') : './assets/vendor/';
   var pending = {};
+
+  // Clipboard in a non-secure context or older browsers, text only.
+  function copyText(value, confirm) {
+    var area = document.createElement('textarea');
+    area.className = 'copy-buffer';
+    area.setAttribute('readonly', '');
+    area.setAttribute('aria-hidden', 'true');
+    area.value = value;
+    document.body.appendChild(area);
+    area.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (error) { /* Selection remains for a manual copy. */ }
+    if (ok) document.body.removeChild(area);
+    else { area.className = 'import-text'; area.focus(); area.select(); }
+    confirm(ok);
+  }
+
+  // Inline SVG that html2canvas can draw, without any data: style attribute.
+  function logo(width) {
+    var height = Math.round(width * 40 / 285);
+    var shell = '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height + '" viewBox="0 0 285 40">' +
+      '<g fill="none" stroke="#20262d" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round">' +
+      '<path d="M4 32V9h13c5 0 8 2.7 8 6.5S22 22 17 22H4"/>' +
+      '<ellipse cx="38" cy="24" rx="7.5" ry="8"/><path d="M52 9v23"/><ellipse cx="65" cy="24" rx="7" ry="8"/>' +
+      '<path d="M72 16v16m9 0V16m0 7c1.6-4.5 5-7 10-7m7 2v14m20-14c-3.5-3.2-11-3.1-11 1.6 0 4.8 12 2.9 12 8.3 0 4.5-8.4 5.8-13.3 2.4"/></g>' +
+      '<path fill="#225c9d" d="M98 5.7c.7 2.6 1.8 3.8 4.4 4.5-2.6.7-3.7 1.9-4.4 4.5-.7-2.6-1.8-3.8-4.4-4.5 2.6-.7 3.7-1.9 4.4-4.5Z"/>' +
+      '<text x="133" y="27.5" fill="#374151" font-family="Arial, sans-serif" font-size="17.5" font-weight="600">Webpage Doctor</text></svg>';
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(shell);
+  }
 
   function load(name, callback) {
     if (window[name]) { callback(null, window[name]); return; }
@@ -183,5 +211,5 @@
   }
 
   window.WebsiteDoctorReport = { maxJson: maxJson, json: safeJson, parse: parse, load: load, pack: pack,
-    unpack: unpack, ingest: ingest, draw: draw, readImage: readImage };
+    unpack: unpack, ingest: ingest, draw: draw, readImage: readImage, copyText: copyText, logo: logo };
 }(window, document));

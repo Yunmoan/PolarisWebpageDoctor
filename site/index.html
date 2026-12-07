@@ -3,11 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <meta name="description" content="在当前浏览器中检测网页渲染、脚本执行和资源加载，生成可分享的诊断报告。">
   <title>Polaris 网页诊断工具 · Polaris Webpage Doctor</title>
-  <meta name="theme-color" content="#fbfcfd" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#151b22" media="(prefers-color-scheme: dark)">
   <link rel="icon" href="./assets/wordmark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./assets/icons.css">
   <link rel="stylesheet" href="./assets/site.css">
@@ -16,15 +14,17 @@
   <script defer src="./assets/app.js"></script>
 </head>
 <body>
+  <noscript>
+    <p class="noscript-note" role="alert"><strong>可能未启用 JavaScript 脚本。</strong>诊断依赖 JavaScript 执行，请在浏览器设置中允许本站运行 JavaScript 后刷新页面。</p>
+  </noscript>
   <header class="topbar">
     <div class="shell topbar-inner">
       <a class="brand" href="./" aria-label="Polaris 网页诊断工具首页">
-        <span class="wordmark" id="wordmark" role="img" aria-label="Polaris Webpage Doctor"></span>
+        <img src="./assets/wordmark.svg" width="218" height="31" alt="Polaris Webpage Doctor" >
       </a>
       <button type="button" class="btn btn-outline top-action" id="import-report" disabled><i class="icon upload-simple" aria-hidden="true"></i>导入报告</button>
     </div>
   </header>
-  <noscript><p class="shell noscript-note">需要启用 JavaScript 才能自动检测浏览器环境和生成诊断报告。</p></noscript>
 
   <main class="shell main">
     <section class="page-header" aria-labelledby="page-title">
@@ -66,7 +66,7 @@
           <div class="stat"><span class="stat-icon warn"><i class="icon warning-circle" aria-hidden="true"></i></span><div><strong id="count-review">—</strong><span>需关注</span></div></div>
           <div class="stat"><span class="stat-icon info"><i class="icon info" aria-hidden="true"></i></span><div><strong id="count-info">—</strong><span>环境信息</span></div></div>
         </div>
-        <div class="result-grid" id="result-grid" aria-busy="true"></div>
+        <div class="result-grid" id="result-grid" aria-busy="false"></div>
       </section>
 
       <aside class="report-side" aria-label="诊断结论与报告">

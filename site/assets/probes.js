@@ -2,6 +2,10 @@
   'use strict';
 
   var navigator = window.navigator;
+  var script = document.createElement('script');
+  var moduleScripts = 'noModule' in script;
+  // Legacy engines (IE11 or older WebViews) get shorter waits so a failing probe cannot stall the run.
+  var legacy = !window.JSON || !window.addEventListener || !moduleScripts;
   var groups = [
     { id: 'environment', label: '浏览器详情', icon: 'monitor', collect: environment },
     { id: 'network', label: '连接与资源', icon: 'globe', collect: network },
@@ -12,7 +16,7 @@
   ];
   var probePath = './assets/checks/';
   var serial = 0;
-  var timeout = 4200;
+  var timeout = legacy ? 2600 : 4200;
 
   function clock() {
     return window.performance && window.performance.now ? window.performance.now() : new Date().getTime();
@@ -20,16 +24,26 @@
 
   function listed(value) { return value === undefined || value === null || value === '' ? '未提供' : String(value); }
   function yesNo(value) { return value === undefined ? '未提供' : (value ? '是' : '否'); }
+  function count(value) { return typeof value === 'number' && isFinite(value) ? String(value) : '未提供'; }
   function errorName(error) { return error && error.name ? String(error.name).slice(0, 60) : 'Error'; }
   function result(status, detail) { return { status: status, detail: detail }; }
   function info(detail) { return result('info', detail); }
   function missing(detail) { return result('unsupported', detail); }
   function check(ok, success, failure) { return ok ? result('pass', success) : result('warn', failure); }
+  function has(value) { return typeof value !== 'undefined'; }
+  function supports(name, value) { return !!(window.CSS && CSS.supports && CSS.supports(name, value)); }
+  function bytes(value) {
+    if (value === 0) return '0 B';
+    if (typeof value !== 'number' || !isFinite(value) || value < 0) return '未提供';
+    if (value < 1024) return Math.round(value * 10) / 10 + ' B';
+    if (value < 1048576) return Math.round(value / 1024) + ' KB';
+    return Math.round(value / 10485.76) / 100 + ' MB';
+  }
 
   function api(names, root) {
     var present = [], absent = [];
     for (var i = 0; i < names.length; i++) {
-      (typeof root[names[i]] !== 'undefined' ? present : absent).push(names[i]);
+      (has(root[names[i]]) ? present : absent).push(names[i]);
     }
     return info('可见：' + (present.join('、') || '无') + '；未提供：' + (absent.join('、') || '无'));
   }
@@ -38,8 +52,9 @@
     var rules = [
       ['Microsoft Edge', /(?:Edg|EdgA|EdgiOS|Edge)\/([\d.]+)/], ['Opera', /(?:OPR|OPT)\/([\d.]+)/],
       ['Samsung Internet', /SamsungBrowser\/([\d.]+)/], ['Firefox', /(?:Firefox|FxiOS)\/([\d.]+)/],
+      ['Internet Explorer', /(?:MSIE |Trident\/.*rv:)([\d.]+)/],
       ['Headless Chrome', /HeadlessChrome\/([\d.]+)/], ['Chrome', /(?:Chrome|CriOS)\/([\d.]+)/],
-      ['Safari', /Version\/([\d.]+).*Safari\//], ['Internet Explorer', /(?:MSIE |Trident\/.*rv:)([\d.]+)/]
+      ['Safari', /Version\/([\d.]+).*Safari\//]
     ];
     var browser = 'UA 未报告可识别的产品与版本';
     for (var i = 0; i < rules.length; i++) {
@@ -65,6 +80,16 @@
     match = /Mac OS X\s+([\d_.]+)/.exec(ua);
     if (match) return 'macOS · UA 报告 ' + match[1].replace(/_/g, '.');
     return /CrOS\b/.test(ua) ? 'ChromeOS' : /Linux\b/.test(ua) ? 'Linux' : listed(navigator.platform);
+  }
+
+  function mediaState() {
+    if (!window.matchMedia) return info('未提供 matchMedia');
+    var items = [['深色外观', '(prefers-color-scheme: dark)'], ['减少动态效果', '(prefers-reduced-motion: reduce)'],
+      ['高对比度偏好', '(prefers-contrast: more)'], ['强制颜色模式', '(forced-colors: active)'],
+      ['可悬停指针', '(hover: hover)'], ['精细指针', '(pointer: fine)'], ['横屏', '(orientation: landscape)']];
+    var labels = [];
+    for (var i = 0; i < items.length; i++) labels.push(items[i][0] + '：' + yesNo(window.matchMedia(items[i][1]).matches));
+    return info(labels.join(' · '));
   }
 
   function environment(add, later) {
@@ -103,15 +128,16 @@
       if (/(?:; wv\)|\bwv\b)/i.test(navigator.userAgent)) signals.push('Android WebView UA');
       if (window.chrome && window.chrome.webview) signals.push('WebView2 桥接接口');
       if (window.webkit && window.webkit.messageHandlers) signals.push('WebKit 消息桥接接口');
+      if (window.external && typeof window.external.Notify === 'string') signals.push('Windows 运行时 WebView 桥接接口');
       return info(signals.length ? signals.join(' · ') : '未观察到已知标志');
     });
     add('screen', '屏幕与输入', function () {
       var screen = window.screen;
-      return info(screen.width + ' × ' + screen.height + ' CSS px · ' + screen.colorDepth + ' bit · 触点 ' +
-        listed(navigator.maxTouchPoints || navigator.msMaxTouchPoints || 0));
+      return info(screen.width + ' × ' + screen.height + ' CSS px · 可用 ' + screen.availWidth + ' × ' + screen.availHeight +
+        ' · ' + screen.colorDepth + ' bit · 触点 ' + listed(navigator.maxTouchPoints || navigator.msMaxTouchPoints || 0));
     });
     add('platform-info', '平台与硬件', function () {
-      return info(listed(navigator.platform) + ' · 逻辑核心 ' + listed(navigator.hardwareConcurrency) +
+      return info(listed(navigator.platform) + ' · 逻辑核心 ' + count(navigator.hardwareConcurrency) +
         ' · 设备内存（近似）' + listed(navigator.deviceMemory) + (navigator.deviceMemory ? ' GiB' : ''));
     });
     add('locale', '语言与时区', function () {
@@ -119,18 +145,13 @@
       return info(listed(navigator.languages ? navigator.languages.join(', ') : navigator.language || navigator.userLanguage) +
         ' · ' + listed(timezone) + ' · UTC 偏移 ' + (-new Date().getTimezoneOffset()) + ' 分钟');
     });
-    add('preferences', '系统显示偏好', function () {
-      if (!window.matchMedia) return info('未提供 matchMedia');
-      return info('深色：' + yesNo(window.matchMedia('(prefers-color-scheme: dark)').matches) +
-        ' · 减少动态效果：' + yesNo(window.matchMedia('(prefers-reduced-motion: reduce)').matches) +
-        ' · 强制颜色：' + yesNo(window.matchMedia('(forced-colors: active)').matches));
-    });
+    add('media-preferences', '系统显示偏好', mediaState);
     add('ua', '完整 User-Agent', function () { return info(listed(ua)); });
   }
 
   function scriptProbe(name, module, expected, token, done) {
+    if (module && !moduleScripts) { done(missing('未检测到原生模块入口支持')); return; }
     var script = document.createElement('script');
-    if (module && !('noModule' in script)) { done(missing('未检测到原生模块入口支持')); return; }
     var key = '__wd_' + name;
     window[key] = undefined;
     var timer = window.setTimeout(function () { finish(result('warn', '等待脚本执行超时')); }, timeout);
@@ -153,12 +174,64 @@
     document.head.appendChild(script);
   }
 
+  function syntaxProbes(token) {
+    var probes = [
+      ['async-functions', 'ES2017 async / await', 'async/await 函数执行成功', '引擎无法解析 async / await 函数'],
+      ['private-fields', 'ES2022 类私有成员', '类私有字段与静态初始化块执行成功', '引擎不支持类私有字段或静态初始化块'],
+      ['regexp-v', 'ES2024 正则 v 标志', '带 v 标志的 Unicode 集合正则执行成功', '引擎不支持正则 v 标志']
+    ];
+    return function (add, later) {
+      for (var i = 0; i < probes.length; i++) {
+        (function (id, label, pass, fail) {
+          if (id === 'async-functions' && legacy && /Trident\//.test(navigator.userAgent)) {
+            add(id, label, function () { return missing(fail); });
+            return;
+          }
+          later(id, label, function (done) { scriptProbe(id, false, pass, token, done); });
+        }(probes[i][0], probes[i][1], probes[i][2], probes[i][3]));
+      }
+    };
+  }
+
   function runtime(add, later, token) {
+    var thrown = false;
+    try {
+      var thrower = new Function('return function (a) { return a.constructor.constructor("return typeof globalThis")(); };')();
+      var lexical = new Function('try { return typeof globalThis; } catch (e) { return "throw"; }')();
+      thrown = thrower() === 'undefined' && lexical === 'undefined';
+    } catch (error) { thrown = true; }
+    add('js-context', '脚本运行上下文', function () {
+      if (thrown) return info('全局对象已被内部实现屏蔽，通常表示当前页面位于微信、QQ 或钉钉等内嵌 WebView 中');
+      return check(window.JSON && has(window.Promise) && has(window.JSON.parse), '脚本可正常创建对象、函数并使用 JSON',
+        '基础脚本对象缺失，页面脚本可能无法正常运行');
+    });
     later('classic', '经典 JavaScript 执行', function (done) { scriptProbe('classic', false, '外部脚本成功执行', token, done); });
     later('module', 'ES Module 与依赖导入', function (done) { scriptProbe('module', true, '模块及其静态依赖成功执行', token, done); });
     later('modern', 'ES2015–2020 语法', function (done) { scriptProbe('modern', false, '箭头函数、解构、async/await、可选链与空值合并成功执行', token, done); });
     later('recent', 'ES2022 语法', function (done) { scriptProbe('recent', false, '类私有成员与静态初始化块成功执行', token, done); });
-    add('es-builtins', 'JavaScript 内建对象', function () { return api(['Promise', 'Map', 'Set', 'BigInt', 'Intl', 'Proxy', 'WeakRef', 'structuredClone'], window); });
+    syntaxProbes(token)(add, later);
+    add('es-builtins', 'JavaScript 内建对象', function () { return api(['Promise', 'Map', 'Set', 'BigInt', 'Intl', 'Proxy', 'WeakRef', 'structuredClone', 'queueMicrotask'], window); });
+    add('es-compat', 'Windows 7 可用性', function () {
+      return check(window.Proxy && window.Promise && window.fetch, '支持 Proxy、Promise 和 Fetch，Windows 7 上的 IE11 无法显示这些步骤检测到的效果',
+        '缺少 Proxy、Promise 或 Fetch 之一，Windows 7 上的 IE11 无法访问大多数现代网站');
+    });
+    later('structured-clone', 'structuredClone()', function (done) {
+      if (typeof window.structuredClone !== 'function') { done(missing('未提供 structuredClone()')); return; }
+      var source = { nested: { list: [1, 2] } };
+      var copy = window.structuredClone(source);
+      done(check(copy && copy !== source && copy.nested !== source.nested && copy.nested.list[1] === 2,
+        '深拷贝嵌套对象成功', 'structuredClone() 返回结果不符合预期'));
+    });
+    later('intl-segmenter', 'Intl.Segmenter 分词', function (done) {
+      var Segmenter = window.Intl && Intl.Segmenter;
+      if (!Segmenter) { done(missing('未提供 Intl.Segmenter')); return; }
+      var segments = [];
+      var iterator = new Segmenter('zh', { granularity: 'word' }).segment('网页诊断工具');
+      if (iterator && has(iterator.next)) {
+        while (!iterator.next().done) segments.push(iterator.next().value.segment);
+      }
+      done(check(segments.length >= 2, '中文文本可按词切分', '中文文本无法按词切分'));
+    });
     add('encoding', '二进制与文本 API', function () { return api(['ArrayBuffer', 'Uint8Array', 'Blob', 'FileReader', 'TextEncoder', 'TextDecoder', 'CompressionStream'], window); });
     later('worker', 'Dedicated Worker 执行', function (done) {
       if (!window.Worker) { done(missing('未提供 Worker')); return; }
@@ -185,7 +258,18 @@
     } finally { document.body.removeChild(fixture); }
   }
 
+  function atomic(varName, test) {
+    if (!window.CSS || !CSS.supports) return typeof window[varName] !== 'undefined';
+    try { document.documentElement.style.setProperty(varName, test); return true; } catch (error) { return false; }
+  }
+
   function rendering(add, later) {
+    var features = [['container-queries', 'CSS 容器查询', 'container-type', 'inline-size'],
+      ['subgrid', 'CSS 子网格', 'grid-template-columns', 'subgrid'],
+      ['color-mix', 'CSS color-mix()', 'color', 'color-mix(in srgb, red, blue)'],
+      ['oklch', 'CSS oklch() 颜色', 'color', 'oklch(60% .1 150)'],
+      ['dvh', '动态视口单位 dvh', 'height', '100dvh'],
+      ['has-selector', 'CSS :has() 选择器', 'selector', ':has(*)']];
     add('style', '基础样式表', function () {
       var fixture = document.createElement('div');
       fixture.className = 'test-fixture';
@@ -196,22 +280,20 @@
     add('flex', 'Flexbox 布局', function () { return layout('flex', 10); });
     add('grid', 'Grid 布局与列间距', function () { return layout('grid', 17); });
     add('custom-properties', 'CSS 自定义属性', function () { return layout('custom', 0, 27); });
-    add('modern-css', '现代 CSS 语法', function () {
-      if (!window.CSS || !CSS.supports) return info('未提供 CSS.supports');
-      var pairs = { 'color: oklch()': ['color', 'oklch(60% .1 150)'], 'container-type': ['container-type', 'inline-size'],
-        'dvh': ['height', '100dvh'], 'aspect-ratio': ['aspect-ratio', '1 / 1'], 'gap': ['gap', '1px'],
-        ':has()': ['selector(:has(*))'], 'color-mix()': ['color', 'color-mix(in srgb, red, blue)'] };
-      var values = [];
-      for (var name in pairs) values.push(name + ' ' + (CSS.supports.apply(CSS, pairs[name]) ? '✓' : '×'));
-      return info(values.join(' · '));
-    });
+    for (var i = 0; i < features.length; i++) {
+      (function (name, label, property, value) {
+        add(name, label, function () {
+          return check(supports(property, value), '可用', '当前浏览器不支持 ' + label);
+        });
+      }(features[i][0], features[i][1], features[i][2], features[i][3]));
+    }
     add('fonts', 'DOM 与字体 API', function () {
       return info('ResizeObserver：' + yesNo(!!window.ResizeObserver) + ' · IntersectionObserver：' + yesNo(!!window.IntersectionObserver) +
         ' · MutationObserver：' + yesNo(!!window.MutationObserver) + ' · FontFaceSet：' + (document.fonts ? document.fonts.status : '未提供'));
     });
     later('font-load', '网页字体加载', function (done) {
       if (!document.fonts || !document.fonts.load) { done(info('未提供字体加载检测接口')); return; }
-      document.fonts.load('16px "WD Icons"', '\uE000').then(function (fonts) {
+      document.fonts.load('16px "WD Icons"', '').then(function (fonts) {
         done(check(fonts.length && fonts[0].status === 'loaded', '本站图标字体成功加载', '未找到已加载的图标字体'));
       }, function () { done(result('warn', '浏览器未能加载或解析本站字体')); });
     });
@@ -240,6 +322,13 @@
       (entry && typeof entry.transferSize === 'number' ? ' · 传输 ' + entry.transferSize + ' B' : '') +
       (entry && entry.responseStatus > 0 ? ' · HTTP ' + entry.responseStatus : '') +
       (entry && entry.redirectCount > 0 ? ' · 可见重定向 ' + entry.redirectCount + ' 次' : ''));
+  }
+
+  function pressure(value) {
+    if (!value || typeof value.usage !== 'number' || typeof value.quota !== 'number' || !value.quota) return '';
+    var used = Math.min(Math.round(value.usage / value.quota * 1000) / 10, 100);
+    return '已用 ' + bytes(value.usage) + ' / 配额 ' + bytes(value.quota) + '（' + used + '%）' +
+      (used >= 90 ? '，存储空间接近上限，网站可能无法继续写入' : '');
   }
 
   function safeAddress(value) {
@@ -433,12 +522,20 @@
     finally { storage.removeItem(key); }
   }
 
-  function platform(add) {
+  function platform(add, later) {
     add('local-storage', 'Local Storage', function () { return testStorage('localStorage'); });
     add('session-storage', 'Session Storage', function () { return testStorage('sessionStorage'); });
     add('storage-apis', '存储与离线接口', function () {
       return info('IndexedDB：' + yesNo(!!window.indexedDB) + ' · Cache Storage：' + yesNo(!!window.caches) +
         ' · Cookie 启用：' + yesNo(navigator.cookieEnabled));
+    });
+    later('storage-quota', '存储空间占用', function (done) {
+      var storage = navigator.storage;
+      if (!storage || !storage.estimate) { done(info('未提供 Storage Manager')); return; }
+      storage.estimate().then(function (value) {
+        var used = pressure(value);
+        done(used ? info('本站来源' + used) : info('浏览器未报告已用空间'));
+      }, function () { done(info('浏览器未返回存储空间估计')); });
     });
     add('device-apis', '安全上下文与系统接口', function () {
       return info('Web Crypto：' + yesNo(!!(window.crypto && window.crypto.subtle)) + ' · MediaDevices：' + yesNo(!!navigator.mediaDevices) +
@@ -491,7 +588,11 @@
           try { task(done); } catch (error) { done(result('warn', '检测失败（' + errorName(error) + '）')); }
         });
       }
-      function add(id, label, task) { later(id, label, function (done) { done(task()); }); }
+      function add(id, label, task) {
+        later(id, label, function (done) {
+          try { done(task()); } catch (error) { done(result('warn', '检测失败（' + errorName(error) + '）')); }
+        });
+      }
       collector(add, later, token);
     }
     for (var i = 0; i < groups.length; i++) {
@@ -537,5 +638,5 @@
     } catch (error) { complete('当前环境无法查询 IPIP.NET'); }
   }
 
-  window.WebsiteDoctorProbes = { groups: groups, run: run, publicIp: publicIp };
+  window.WebsiteDoctorProbes = { groups: groups, legacy: legacy, run: run, publicIp: publicIp };
 }(window, document));
