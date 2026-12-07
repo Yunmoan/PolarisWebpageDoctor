@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="description" content="在当前浏览器中检测网页渲染、脚本执行和资源加载，生成可分享的诊断报告。">
+  <title>Polaris 网页诊断工具 · Polaris Webpage Doctor</title>
+  <link rel="icon" href="./assets/wordmark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./assets/icons.css">
+  <link rel="stylesheet" href="./assets/site.css">
+  <script defer src="./assets/probes.js"></script>
+  <script defer src="./assets/report.js"></script>
+  <script defer src="./assets/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="./" aria-label="Polaris 网页诊断工具首页">
+        <img src="./assets/wordmark.svg" width="218" height="31" alt="Polaris Webpage Doctor">
+      </a>
+      <button type="button" class="btn btn-outline top-action" id="import-report" disabled><i class="icon upload-simple" aria-hidden="true"></i>导入报告</button>
+    </div>
+  </header>
+
+  <main class="shell main">
+    <section class="page-header" aria-labelledby="page-title">
+      <div>
+        <h1 id="page-title">欢迎使用 Polaris <span class="title-subject">网页诊断工具</span></h1>
+        <p class="run-state" id="run-state" role="status">等待诊断</p>
+      </div>
+      <button type="button" class="btn btn-primary" id="run-checks" disabled><i class="icon activity" aria-hidden="true"></i><span class="run-spinner" aria-hidden="true" hidden></span><span id="run-label">开始诊断</span></button>
+      <div class="run-progress" id="run-progress" hidden>
+        <progress id="progress-bar" value="0" max="1" aria-label="诊断进度"></progress>
+        <span class="progress-count" id="progress-count" aria-hidden="true"></span>
+      </div>
+    </section>
+    <p class="fallback" id="startup-note">诊断脚本暂未运行。若提示持续显示，请在反馈时附上浏览器版本和截图。</p>
+
+    <section class="connection-summary" aria-labelledby="ip-title" id="connection-summary" hidden>
+      <i class="icon globe" aria-hidden="true"></i>
+      <div class="connection-data" role="status">
+        <div class="connection-line"><h2 id="ip-title">公网 IP</h2><button type="button" id="public-ip" class="ip-value" aria-pressed="false" disabled>等待查询</button></div>
+        <p id="ip-location" class="ip-location" hidden></p>
+      </div>
+      <div class="connection-actions">
+        <a href="https://www.ipip.net/myip.html" target="_blank" rel="noopener noreferrer">IPIP.NET</a>
+        <button type="button" class="btn btn-plain" id="refresh-ip">刷新 IP</button>
+      </div>
+    </section>
+
+    <div class="dashboard">
+      <section class="results" aria-labelledby="results-title">
+        <div class="section-head">
+          <div><h2 id="results-title">诊断结果</h2><p id="report-meta">等待收集当前环境信息</p></div>
+          <div class="result-actions">
+            <a class="btn btn-plain report-jump" href="#verdict-title">结论与报告</a>
+            <button type="button" class="btn btn-plain" id="expand-all" hidden><i class="icon stack" aria-hidden="true"></i><span id="expand-label">展开全部</span></button>
+          </div>
+        </div>
+        <div class="stats" id="stats" aria-label="检测概况">
+          <div class="stat"><span class="stat-icon good"><i class="icon check-circle" aria-hidden="true"></i></span><div><strong id="count-pass">—</strong><span>通过</span></div></div>
+          <div class="stat"><span class="stat-icon warn"><i class="icon warning-circle" aria-hidden="true"></i></span><div><strong id="count-review">—</strong><span>需关注</span></div></div>
+          <div class="stat"><span class="stat-icon info"><i class="icon info" aria-hidden="true"></i></span><div><strong id="count-info">—</strong><span>环境信息</span></div></div>
+        </div>
+        <div class="result-grid" id="result-grid" aria-busy="true"></div>
+      </section>
+
+      <aside class="report-side" aria-label="诊断结论与报告">
+        <section aria-labelledby="verdict-title">
+          <div class="section-head"><h2 id="verdict-title">诊断结论</h2></div>
+          <div class="verdict" id="verdict-card" role="status">
+            <div class="verdict-heading"><i class="icon info" id="verdict-icon" aria-hidden="true"></i><strong id="verdict-label">等待诊断</strong></div>
+            <p id="verdict-detail" hidden></p>
+            <p class="verdict-score" id="verdict-score" hidden></p>
+          </div>
+          <ul class="verdict-findings" id="verdict-findings" aria-label="分项分析" hidden></ul>
+        </section>
+
+        <section aria-labelledby="report-title">
+          <div class="section-head"><h2 id="report-title">诊断报告</h2></div>
+          <div class="report-options">
+            <button type="button" class="report-option" id="download-report" disabled><i class="icon download-simple" aria-hidden="true"></i><strong>下载报告</strong><small>JSON</small></button>
+            <button type="button" class="report-option" id="show-qr" disabled><i class="icon qr-code" aria-hidden="true"></i><strong>生成二维码</strong><i class="icon caret-right arrow" aria-hidden="true"></i></button>
+            <button type="button" class="report-option" id="show-json" disabled><i class="icon code" aria-hidden="true"></i><strong>查看原始数据</strong><i class="icon caret-right arrow" aria-hidden="true"></i></button>
+            <button type="button" class="report-option" id="copy-screenshot" disabled><i class="icon image" aria-hidden="true"></i><strong>复制整页截图</strong><small>PNG</small></button>
+            <button type="button" class="report-option" id="download-screenshot" disabled><i class="icon download-simple" aria-hidden="true"></i><strong>下载整页截图</strong><small>PNG</small></button>
+          </div>
+          <p class="privacy-note"><i class="icon shield-check" aria-hidden="true"></i>报告仅在本机处理</p>
+          <p class="report-note"> &copy; 2027 Yunmoan</p>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <div class="modal-backdrop" id="modal" hidden>
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-heading"><h2 id="modal-title"></h2><button type="button" class="btn btn-square" id="close-modal" aria-label="关闭"><i class="icon x" aria-hidden="true"></i></button></div>
+      <div id="modal-body"></div>
+    </section>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+</body>
+</html>

@@ -1,0 +1,22 @@
+/* Icon glyphs from Phosphor Icons, under the MIT license. */
+@font-face { font-family: "WD Icons"; src: url("./icons.woff2") format("woff2"), url("./icons.woff") format("woff"); font-display: block; }
+.icon { display: inline-block; font-family: "WD Icons"; font-style: normal; font-weight: normal; line-height: 1; }
+.icon.activity:before { content: "\e000"; }
+.icon.upload-simple:before { content: "\e4c0"; }
+.icon.download-simple:before { content: "\e20c"; }
+.icon.qr-code:before { content: "\e3e6"; }
+.icon.code:before { content: "\e1bc"; }
+.icon.shield-check:before { content: "\e40c"; }
+.icon.check-circle:before { content: "\e184"; }
+.icon.warning-circle:before { content: "\e4e2"; }
+.icon.info:before { content: "\e2ce"; }
+.icon.stack:before { content: "\e466"; }
+.icon.caret-right:before { content: "\e13a"; }
+.icon.caret-down:before { content: "\e136"; }
+.icon.monitor:before { content: "\e32e"; }
+.icon.browser:before { content: "\e0f4"; }
+.icon.globe:before { content: "\e288"; }
+.icon.image:before { content: "\e2ca"; }
+.icon.hard-drives:before { content: "\e2a0"; }
+.icon.x:before { content: "\e4f6"; }
+.icon.file-text:before { content: "\e23a"; }
