@@ -13,6 +13,8 @@ npm run dev
 
 ## EdgeOne Pages 部署
 
+(国际版)  [![使用 EdgeOne Makers 部署](https://cdnstatic.tencentcs.com/edgeone/pages/deploy.svg)](https://edgeone.ai/pages/new?repository-url=https://github.com/Yunmoan/PolarisWebpageDoctor)  (国内版)  [![使用 EdgeOne Makers 部署](https://cdnstatic.tencentcs.com/edgeone/pages/deploy.svg)](https://console.cloud.tencent.com/edgeone/makers/new?repository-url=https://github.com/Yunmoan/PolarisWebpageDoctor)
+
 - **Git 导入**。使用仓库根目录。`edgeone.json` 指定 Node.js 22、构建命令 `npm run build -- --git-deploy` 和输出目录 `dist`。Edge Functions 从仓库根目录的 `edge-functions/` 部署。
 - **直接上传**。本地执行 `npm ci` 和 `npm run build`，然后将 `dist` 文件夹上传到 EdgeOne。使用 ZIP 时，将 `index.html`、`edgeone.json` 和 `edge-functions/` 放在压缩包最外层。 [EdgeOne 直接上传文档](https://pages.edgeone.ai/document/direct-upload)
 
@@ -20,14 +22,14 @@ npm run dev
 
 ## 检测范围
 
-| 分类 | 采集内容 |
-| --- | --- |
-| 浏览器详情 | 产品与版本、根据 UA 推断的引擎和操作系统、完整 User-Agent、Client Hints、视口与 DPR、硬件概要和嵌入标志 |
-| 脚本执行 | 经典脚本、ES Module 静态导入、ES2015–2020 和 ES2022 代表性语法、Dedicated Worker 实际执行及内建 API |
-| 页面渲染 | 外部 CSS 是否生效，Flexbox、Grid、自定义属性的实际尺寸，现代 CSS 语法和网页字体加载 |
+| 分类       | 采集内容                                                                                                            |
+| ---------- | ------------------------------------------------------------------------------------------------------------------- |
+| 浏览器详情 | 产品与版本、根据 UA 推断的引擎和操作系统、完整 User-Agent、Client Hints、视口与 DPR、硬件概要和嵌入标志             |
+| 脚本执行   | 经典脚本、ES Module 静态导入、ES2015–2020 和 ES2022 代表性语法、Dedicated Worker 实际执行及内建 API                |
+| 页面渲染   | 外部 CSS 是否生效，Flexbox、Grid、自定义属性的实际尺寸，现代 CSS 语法和网页字体加载                                 |
 | 连接与资源 | 当前页面和探针的地址、HTTP 协议、TLS 版本与加密套件、DNS 和握手时序、同源 XHR、Fetch、iframe、Service Worker 和 CSP |
-| 图形与媒体 | Canvas 2D、WebGL、WebGL 2 绘制及读回像素，PNG、WebP、AVIF 实际加载，浏览器声明的媒体类型支持 |
-| 存储与接口 | Local Storage、Session Storage 临时读写，浏览器提供的存储、离线、安全和实时通信 API |
+| 图形与媒体 | Canvas 2D、WebGL、WebGL 2 绘制及读回像素，PNG、WebP、AVIF 实际加载，浏览器声明的媒体类型支持                        |
+| 存储与接口 | Local Storage、Session Storage 临时读写，浏览器提供的存储、离线、安全和实时通信 API                                 |
 
 检测进度按已完成的探针计数，结果默认展示详情。右栏结论汇总经典脚本、模块、代表性现代语法、基础样式、Flexbox、Grid、CSS 变量及同源 XHR、Fetch 共九项基线。其余诊断继续独立展示。
 
