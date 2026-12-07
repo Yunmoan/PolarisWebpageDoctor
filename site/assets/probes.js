@@ -6,6 +6,8 @@
   var moduleScripts = 'noModule' in script;
   // Legacy engines (IE11 or older WebViews) get shorter waits so a failing probe cannot stall the run.
   var legacy = !window.JSON || !window.addEventListener || !moduleScripts;
+  var ie = /Trident\/|MSIE /.test(navigator.userAgent) || !!(window.MSInputMethodContext && document.documentMode);
+  var ieNote = '当前为 Internet Explorer，已跳过依赖现代接口的检测项；升级到受支持的浏览器后可重新诊断。';
   var groups = [
     { id: 'environment', label: '浏览器详情', icon: 'monitor', collect: environment },
     { id: 'network', label: '连接与资源', icon: 'globe', collect: network },
@@ -123,6 +125,12 @@
         ' · iframe：' + yesNo(window.self !== window.top) + ' · ' + listed(document.compatMode) +
         ' · ' + listed(document.characterSet || document.charset));
     });
+    add('color-gamut', '显示色域与动态范围', function () {
+      if (!window.matchMedia) return info('未提供 matchMedia');
+      function media(query) { return yesNo(window.matchMedia(query).matches); }
+      return info('P3 色域：' + media('(color-gamut: p3)') + ' · Rec.2020：' + media('(color-gamut: rec2020)') +
+        ' · HDR：' + media('(dynamic-range: high)') + ' · 视频动态范围：' + media('(video-dynamic-range: high)'));
+    });
     add('webview-signals', '内嵌浏览器标志', function () {
       var signals = [];
       if (/(?:; wv\)|\bwv\b)/i.test(navigator.userAgent)) signals.push('Android WebView UA');
@@ -149,10 +157,23 @@
     add('ua', '完整 User-Agent', function () { return info(listed(ua)); });
   }
 
+  // CSP violations observed during one run, used to explain failed script probes.
+  var violations = [];
+
+  function blockedByPolicy(name, since) {
+    for (var i = since; i < violations.length; i++) {
+      if (violations[i].name.indexOf(name) !== -1) return true;
+    }
+    return false;
+  }
+
   function scriptProbe(name, module, expected, token, done) {
     if (module && !moduleScripts) { done(missing('未检测到原生模块入口支持')); return; }
+    if (ie) { done(missing(ieNote)); return; }
+    var started = violations.length;
     var script = document.createElement('script');
     var key = '__wd_' + name;
+    var fileName = name + '.js';
     window[key] = undefined;
     var timer = window.setTimeout(function () { finish(result('warn', '等待脚本执行超时')); }, timeout);
     function finish(outcome) {
@@ -162,15 +183,38 @@
       try { delete window[key]; } catch (error) { window[key] = undefined; }
       done(outcome);
     }
+    // Distinguish a missing file, a security policy block and a syntax rejection.
+    function explain(fallback) {
+      if (blockedByPolicy(name, started)) {
+        finish(result('warn', '探针脚本被执行策略（CSP script-src）拦截，无法判断引擎对“' + expected + '”的支持'));
+        return;
+      }
+      if (!window.XMLHttpRequest) { finish(result('warn', fallback)); return; }
+      var request = new XMLHttpRequest();
+      request.open('GET', probePath + fileName + '?check=' + token, true);
+      request.timeout = 2000;
+      request.onload = function () {
+        if (request.status >= 200 && request.status < 300) {
+          finish(result('warn', '探针脚本已下载但未被执行，通常是浏览器安全策略或扩展拦截了脚本'));
+        } else if (request.status === 404 || request.status === 403) {
+          finish(missing('探针脚本不可用（HTTP ' + request.status + '），无法判断引擎支持情况'));
+        } else {
+          finish(result('warn', fallback));
+        }
+      };
+      request.onerror = request.ontimeout = function () { finish(missing('探针脚本无法获取，可能被网络或站点策略阻止')); };
+      try { request.send(); } catch (error) { finish(result('warn', fallback)); }
+    }
     if (module) script.type = 'module';
     script.onload = function () {
       window.clearTimeout(timer);
       timer = window.setTimeout(function () {
-        finish(check(window[key] === name, expected, '资源已加载，但未观察到预期脚本结果'));
-      }, 0);
+        if (window[key] === name) finish(check(true, expected, expected));
+        else finish(result('warn', '探针脚本已加载，但引擎未产生预期结果；可能是不支持该语法，或执行被安全策略阻止'));
+      }, 30);
     };
-    script.onerror = function () { finish(result('warn', '资源加载、语法解析或模块执行失败')); };
-    script.src = probePath + name + '.js?run=' + token;
+    script.onerror = function () { explain('探针脚本加载失败'); };
+    script.src = probePath + fileName + '?run=' + token;
     document.head.appendChild(script);
   }
 
@@ -210,7 +254,7 @@
     later('modern', 'ES2015–2020 语法', function (done) { scriptProbe('modern', false, '箭头函数、解构、async/await、可选链与空值合并成功执行', token, done); });
     later('recent', 'ES2022 语法', function (done) { scriptProbe('recent', false, '类私有成员与静态初始化块成功执行', token, done); });
     syntaxProbes(token)(add, later);
-    add('es-builtins', 'JavaScript 内建对象', function () { return api(['Promise', 'Map', 'Set', 'BigInt', 'Intl', 'Proxy', 'WeakRef', 'structuredClone', 'queueMicrotask'], window); });
+    later('es-builtins', 'JavaScript 内建对象', function (done) { done(api(['Promise', 'Map', 'Set', 'BigInt', 'Intl', 'Proxy', 'WeakRef', 'structuredClone', 'queueMicrotask'], window)); });
     add('es-compat', 'Windows 7 可用性', function () {
       return check(window.Proxy && window.Promise && window.fetch, '支持 Proxy、Promise 和 Fetch，Windows 7 上的 IE11 无法显示这些步骤检测到的效果',
         '缺少 Proxy、Promise 或 Fetch 之一，Windows 7 上的 IE11 无法访问大多数现代网站');
@@ -227,10 +271,10 @@
       if (!Segmenter) { done(missing('未提供 Intl.Segmenter')); return; }
       var segments = [];
       var iterator = new Segmenter('zh', { granularity: 'word' }).segment('网页诊断工具');
-      if (iterator && has(iterator.next)) {
-        while (!iterator.next().done) segments.push(iterator.next().value.segment);
+      for (var step = iterator.next(); !step.done && segments.length < 50; step = iterator.next()) {
+        segments.push(step.value.segment);
       }
-      done(check(segments.length >= 2, '中文文本可按词切分', '中文文本无法按词切分'));
+      done(check(segments.length >= 2, '中文文本可按词切分（' + segments.join(' / ') + '）', '中文文本无法按词切分'));
     });
     add('encoding', '二进制与文本 API', function () { return api(['ArrayBuffer', 'Uint8Array', 'Blob', 'FileReader', 'TextEncoder', 'TextDecoder', 'CompressionStream'], window); });
     later('worker', 'Dedicated Worker 执行', function (done) {
@@ -290,6 +334,47 @@
     add('fonts', 'DOM 与字体 API', function () {
       return info('ResizeObserver：' + yesNo(!!window.ResizeObserver) + ' · IntersectionObserver：' + yesNo(!!window.IntersectionObserver) +
         ' · MutationObserver：' + yesNo(!!window.MutationObserver) + ' · FontFaceSet：' + (document.fonts ? document.fonts.status : '未提供'));
+    });
+    add('dark-mode', '页面深色外观', function () {
+      if (!window.matchMedia) return info('未提供 matchMedia');
+      return info('系统偏好深色：' + yesNo(window.matchMedia('(prefers-color-scheme: dark)').matches) +
+        ' · 支持 prefers-color-scheme：' + yesNo(window.matchMedia('(prefers-color-scheme: dark)').media !== 'not all'));
+    });
+    later('dialog', '页面内弹窗（dialog）', function (done) {
+      var host = document.createElement('div');
+      host.className = 'test-fixture test-dialog';
+      var panel = document.createElement('section');
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-modal', 'true');
+      panel.innerHTML = '<button type="button">ok</button>';
+      panel.style.position = 'fixed';
+      host.appendChild(panel);
+      document.body.appendChild(host);
+      try {
+        var inner = panel.querySelector('button');
+        var visible = panel.offsetWidth > 0 && panel.offsetHeight > 0;
+        var focusable = typeof inner.focus === 'function';
+        inner.focus();
+        var focused = document.activeElement === inner;
+        var backdrop = document.getElementById('modal');
+        var layered = !!backdrop && window.getComputedStyle(backdrop).position === 'fixed';
+        var native = has(window.HTMLDialogElement) || typeof panel.showModal === 'function';
+        var detail = '弹窗层可见：' + yesNo(visible) + ' · 覆盖定位：' + yesNo(layered) + ' · 焦点可移入：' + yesNo(focused) +
+          ' · 原生 <dialog> 支持：' + yesNo(native);
+        done(visible && layered && focusable ? result('pass', detail) : result('warn', detail + ' · 页面内弹窗可能无法正常显示'));
+      } finally { document.body.removeChild(host); }
+    });
+    later('popup-window', '脚本新窗口（window.open）', function (done) {
+      if (typeof window.open !== 'function') { done(missing('未提供 window.open，当前环境禁止脚本打开新窗口')); return; }
+      var blocked = false;
+      try {
+        var handle = window.open('', '_blank', 'popup,width=1,height=1');
+        if (handle) { try { handle.close(); } catch (error) { /* Ignore. */ } }
+        else blocked = true;
+      } catch (error) { blocked = true; }
+      done(blocked ?
+        result('warn', 'window.open 接口存在，但调用被拦截或返回空；内部 WebView 常会禁用脚本弹窗') :
+        result('pass', 'window.open 可用，脚本可以打开新窗口'));
     });
     later('font-load', '网页字体加载', function (done) {
       if (!document.fonts || !document.fonts.load) { done(info('未提供字体加载检测接口')); return; }
@@ -541,6 +626,39 @@
       return info('Web Crypto：' + yesNo(!!(window.crypto && window.crypto.subtle)) + ' · MediaDevices：' + yesNo(!!navigator.mediaDevices) +
         ' · Clipboard：' + yesNo(!!navigator.clipboard) + ' · WebGPU：' + yesNo(!!navigator.gpu));
     });
+    later('permissions', '浏览器权限查询', function (done) {
+      var api = navigator.permissions;
+      if (!api || !api.query) { done(missing('未提供 Permissions API')); return; }
+      var names = ['notifications', 'geolocation', 'camera', 'microphone', 'clipboard-read', 'clipboard-write'];
+      var states = [], pending = names.length;
+      names.forEach(function (name) {
+        var settled = false;
+        function settle(value) {
+          if (settled) return;
+          settled = true;
+          states.push(name + ' ' + value);
+          if (--pending === 0) done(info(states.join(' · ')));
+        }
+        try {
+          api.query({ name: name }).then(function (status) { settle(status.state); }, function () { settle('不可查询'); });
+        } catch (error) { settle('不支持'); }
+      });
+      window.setTimeout(function () {
+        if (pending > 0) { pending = 0; done(info(states.length ? states.join(' · ') : '权限查询未返回结果')); }
+      }, timeout);
+    });
+    later('battery', '电池状态', function (done) {
+      if (!navigator.getBattery) { done(missing('未提供 Battery Status API')); return; }
+      navigator.getBattery().then(function (battery) {
+        done(info('电量 ' + Math.round(battery.level * 100) + '% · 充电中：' + yesNo(battery.charging) +
+          (battery.dischargingTime && isFinite(battery.dischargingTime) ? ' · 预计可用 ' + Math.round(battery.dischargingTime / 60) + ' 分钟' : '')));
+      }, function () { done(info('浏览器未允许读取电池状态')); });
+    });
+    add('performance-memory', '内存与进程提示', function () {
+      var memory = window.performance && window.performance.memory;
+      if (!memory) return info('未提供 performance.memory（非 Chromium 内核通常不提供）');
+      return info('已用 JS 堆约 ' + bytes(memory.usedJSHeapSize) + ' · 上限约 ' + bytes(memory.jsHeapSizeLimit));
+    });
     add('transport-apis', '实时通信接口', function () { return api(['WebSocket', 'EventSource', 'RTCPeerConnection', 'BroadcastChannel', 'WebTransport', 'ReadableStream'], window); });
   }
 
@@ -548,24 +666,24 @@
     var started = clock();
     var timestamp = new Date();
     var token = timestamp.getTime() + '-' + (++serial);
+    violations.length = 0;
     var tasks = [];
     var finishedCount = 0;
-    var connectionGroup;
     var report = { format: 'website-doctor', schemaVersion: 1, toolVersion: '1.0.0',
       capturedAt: timestamp.toISOString(), durationMs: 0, groups: [] };
-    var violations = [];
     document.addEventListener('securitypolicyviolation', policy);
     function policy(event) {
       var directive = String(event.effectiveDirective || event.violatedDirective || 'unknown').split(' ')[0];
-      if (violations.length < 12 && violations.indexOf(directive) === -1) violations.push(directive);
+      var target = String(event.blockedURI || '');
+      if (violations.length < 12 && !violations.some(function (item) { return item.directive === directive; })) {
+        violations.push({ directive: directive, name: target });
+      }
     }
     function ready() {
       finishedCount++;
       progress(finishedCount, tasks.length + 1);
       if (finishedCount !== tasks.length) return;
       document.removeEventListener('securitypolicyviolation', policy);
-      connectionGroup.checks.push({ id: 'csp', label: '采集期间的 CSP 事件', status: violations.length ? 'warn' : 'info',
-        detail: violations.length ? violations.join(' · ') : '采集期间未收到 CSP 违规事件' });
       report.durationMs = Math.max(0, Math.round(clock() - started));
       progress(tasks.length + 1, tasks.length + 1);
       complete(report);
@@ -598,7 +716,6 @@
     for (var i = 0; i < groups.length; i++) {
       var group = { id: groups[i].id, checks: [] };
       report.groups.push(group);
-      if (group.id === 'network') connectionGroup = group;
       collect(group, groups[i].collect);
     }
     progress(0, tasks.length + 1);

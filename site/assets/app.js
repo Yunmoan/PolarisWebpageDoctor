@@ -167,6 +167,81 @@
     byId('verdict-score').hidden = !score;
   }
 
+  // Per-item explanations: what a failed check most likely means for the visitor.
+  var explanations = {
+    'runtime/js-context': ['页面脚本环境受限', '全局对象无法访问，常见于微信、QQ、钉钉等内嵌 WebView 的隔离环境。网页里的脚本可能无法正常初始化，表现为白屏或按钮无响应。'],
+    'runtime/classic': ['普通脚本无法执行', '本站的经典脚本没有成功运行。常见原因是浏览器禁用了 JavaScript、扩展或安全策略拦截脚本、或页面处于严格的内容安全策略（CSP）中。'],
+    'runtime/module': ['模块脚本不受支持', '浏览器未执行 ES Module 及其静态导入。较旧的 WebView（如 Android 4.x、部分国产浏览器内核）会直接忽略 type="module"。'],
+    'runtime/modern': ['部分现代语法无法解析', '箭头函数、可选链、空值合并等语法未能执行。这通常说明浏览器内核版本较旧，访问使用新语法的现代站点时会出现空白或功能缺失。'],
+    'runtime/recent': ['较新的语言特性缺失', '类私有字段与静态初始化块未执行，浏览器内核大约早于 2022 年。'],
+    'runtime/async-functions': ['async / await 不可用', '引擎无法解析 async 函数，属于 ES2017 之前的旧内核；大量现代网站会加载失败。'],
+    'runtime/private-fields': ['类私有成员不可用', '引擎不支持 # 私有字段或 static 初始化块，属于 ES2022 之前的旧内核。'],
+    'runtime/regexp-v': ['正则 v 标志不可用', '引擎不支持 ES2024 的 v 标志。多数站点不受影响，但使用新正则可视化的库可能报错。'],
+    'runtime/worker': ['Worker 线程不可用', '页面无法创建或与 Dedicated Worker 通信。某些 WebView 会禁用 Worker，依赖后台计算的页面可能卡顿或失败。'],
+    'rendering/has-selector': ['CSS :has() 不支持', ':has() 是较新的选择器；浏览器会忽略相关规则。部分网站的关键布局或状态样式可能失效。'],
+    'rendering/container-queries': ['CSS 容器查询不支持', '组件按容器尺寸自适应的布局会退化为默认样式。'],
+    'rendering/subgrid': ['CSS 子网格不支持', '嵌套网格会忽略 subgrid，可能导致表格或卡片错位。'],
+    'rendering/color-mix': ['CSS color-mix() 不支持', '由两种颜色混合生成的配色会回退为初始值，可能丢失主题色。'],
+    'rendering/oklch': ['CSS oklch() 不支持', '使用 oklch 定义的颜色不会被渲染，文字或背景可能变得不可见。'],
+    'rendering/dvh': ['动态视口单位不支持', '100dvh 等移动端视口单位失效，移动浏览器地址栏伸缩时布局可能被裁切。'],
+    'rendering/style': ['外部样式表未生效', '基准样式没有应用，页面可能以无样式的纯文本方式显示。常见于 CSS 被拦截或渲染被禁用。'],
+    'rendering/flex': ['Flexbox 布局异常', '实际尺寸与基准不符，页面排版可能错乱。较旧的 WebView 对 Flexbox 支持不完整。'],
+    'rendering/grid': ['Grid 布局异常', '网格布局未按预期排列，含 Grid 的页面会出现元素堆叠。'],
+    'rendering/font-load': ['网页字体加载失败', '自定义字体未能加载，站点会回退到系统字体，图标可能显示为空白方块。'],
+    'network/xhr': ['同源请求失败（XHR）', '浏览器无法完成本站的同源请求。可能是网络中断、跨域策略、拦截型扩展或军用级防火墙做了内容替换。'],
+    'network/fetch': ['同源请求失败（Fetch）', 'Fetch 请求未能完成或返回内容异常。依赖接口加载数据的站点会显示为空。'],
+    'network/frame': ['同源 iframe 无法运行', '内嵌页面没有回传消息，浏览器可能禁止或限制 iframe 中的脚本。'],
+    'network/sw-control': ['Service Worker 状态异常', '页面未被 Service Worker 接管，离线缓存可能不可用。'],
+    'graphics/canvas': ['Canvas 2D 不可用', '无法绘制或读取像素，图表、地图与图片编辑类应用会失效。'],
+    'graphics/webgl': ['WebGL 不可用', '无法创建 3D 上下文。常见于显卡驱动被禁用、硬件加速关闭或远程桌面环境。'],
+    'graphics/webgl2': ['WebGL 2 不可用', '仅支持旧版 WebGL 或完全不支持 3D。依赖 WebGL2 的 3D 站点可能无法运行。'],
+    'graphics/images': ['部分图片格式无法解码', 'PNG、WebP、AVIF 中至少一种加载失败；使用该格式的图片会显示为空白。'],
+    'platform/local-storage': ['Local Storage 不可写', '浏览器处于隐私模式、站点数据被阻止或存储配额已满，登录态等本地数据可能无法保存。'],
+    'platform/session-storage': ['Session Storage 不可写', '页面级存储不可用，多步表单等临时状态会丢失。'],
+    'environment/webview-signals': ['运行在内嵌浏览器中', '当前页面可能由微信、QQ、钉钉或 App 内置 WebView 打开，功能受宿主应用的策略限制。'],
+    'runtime/es-compat': ['Windows 7 上的现代站点受限', '缺少 Proxy、Promise 或 Fetch 之一，Windows 7 的 IE11 基本无法访问现代网站。']
+  };
+
+  // Fallback pattern rules applied to check ids that have no explicit entry.
+  var patterns = [
+    [/^runtime\//, '脚本执行', '这一项使用现代语法或接口。失败通常说明浏览器内核较旧，或脚本被内容安全策略（CSP）、扩展及宿主 WebView 拦截。'],
+    [/^rendering\//, '页面渲染', '这一项属于较新的 CSS 能力。失败时网站会回退到默认样式，个别布局或配色可能错位。'],
+    [/^network\//, '连接与资源', '这一项依赖网络请求或页面嵌入。失败通常与断网、代理、跨域策略或拦截型扩展有关。'],
+    [/^graphics\//, '图形与媒体', '这一项依赖图形硬件或解码能力。失败时相关的图表、视频或 3D 内容会显示异常。'],
+    [/^platform\//, '存储与平台接口', '这一项受浏览器隐私设置和权限策略影响，失败时相关功能（如离线缓存、剪贴板）不可用。'],
+    [/^environment\//, '浏览器详情', '这一项用于收集环境信息；结果为“不可用”表示浏览器未提供对应接口，通常不影响网页浏览。']
+  ];
+
+  function explain(key, label) {
+    var rule = explanations[key];
+    if (rule) return { title: rule[0], text: rule[1] };
+    var match = /^([a-z]+)\//.exec(key);
+    for (var i = 0; match && i < patterns.length; i++) {
+      if (patterns[i][0].test(key)) return { title: patterns[i][1], text: patterns[i][2] };
+    }
+    return { title: label, text: '该项未通过，请结合上方检测详情判断具体原因。' };
+  }
+
+  function renderFindings(items, headline) {
+    var list = byId('verdict-findings');
+    set(list, '');
+    if (headline) {
+      var summary = make('li', 'verdict-finding summary');
+      summary.appendChild(make('strong', '', headline));
+      list.appendChild(summary);
+    }
+    for (var i = 0; i < items.length; i++) {
+      var row = make('li', 'verdict-finding ' + items[i].status);
+      var head = make('span', 'finding-head');
+      head.appendChild(icon(items[i].status === 'pass' ? 'check-circle' : items[i].status === 'info' ? 'info' : 'warning-circle'));
+      head.appendChild(make('strong', '', items[i].title));
+      row.appendChild(head);
+      row.appendChild(make('p', '', items[i].text));
+      list.appendChild(row);
+    }
+    list.hidden = items.length === 0 && !headline;
+  }
+
   function summarize(data, imported) {
     var results = {};
     var passed = 0, total = 0, failures = [], unavailable = 0;
@@ -180,12 +255,35 @@
         total++;
         if (!item || item.status === 'info') unavailable++;
         else if (item.status === 'pass') passed++;
-        else failures.push(item.label);
+        else failures.push({ key: id + '/' + key, label: item.label });
       });
     });
     var score = passed + ' / ' + total + ' 项基线通过';
+    var findings = [];
+    var ie = /Trident\/|MSIE /.test(results['environment/browser-identity'] ? results['environment/browser-identity'].detail : '');
+    var flagged = [];
+    Object.keys(results).forEach(function (key) {
+      if (results[key].status === 'warn' || results[key].status === 'unsupported') flagged.push({ key: key, label: results[key].label });
+    });
+    if (ie) {
+      findings.push({ status: 'info', title: 'Internet Explorer 已停止获得网站支持',
+        text: '当前浏览器为 Internet Explorer。本工具已跳过依赖现代接口的检测项，许多现代网站会直接提示“不支持此浏览器”或显示空白。建议改用 Edge、Chrome、Firefox 或 Safari。' });
+    }
+    for (var f = 0; f < failures.length && f < 5; f++) {
+      var failure = failures[f];
+      var note = explain(failure.key, failure.label);
+      findings.push({ status: 'warn', title: note.title, text: note.text + '（检测项：' + failure.label + '）' });
+    }
+    var shown = Math.min(failures.length, 5);
+    if (!failures.length && !ie) {
+      var extra = flagged.length ? '另有 ' + flagged.length + ' 项非基线检测需要关注。' : '所有采集项均未发现异常。';
+      findings.push({ status: 'pass', title: '基线项目全部通过', text: '脚本、样式、布局与同源请求均正常，' + extra });
+    } else if (flagged.length > shown) {
+      findings.push({ status: 'info', title: '其余需关注项',
+        text: '还有 ' + (flagged.length - shown) + ' 项非基线检测未通过，可在上方各分类卡片中查看具体数值，或导出报告发送给维护者。' });
+    }
     if (failures.length) {
-      var observed = failures.slice(0, 3).join('、');
+      var observed = failures.slice(0, 3).map(function (item) { return item.label; }).join('、');
       if (failures.length > 3) observed += '等 ' + failures.length + ' 项';
       setVerdict('attention', '现代网页基线需关注', observed, score, imported);
     } else if (unavailable) {
@@ -193,6 +291,7 @@
     } else {
       setVerdict('passed', '现代网页基线测试通过', '脚本、常见布局和同源请求均通过本站测试。您应当可以正常访问大多数现代网站。', score, imported);
     }
+    renderFindings(findings, '共 ' + total + ' 项基线：' + passed + ' 项通过，' + failures.length + ' 项需关注');
   }
 
   function showReport(data, imported) {
